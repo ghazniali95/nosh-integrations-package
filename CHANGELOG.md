@@ -2,6 +2,11 @@
 
 All notable changes to `nosh/omniconnect`. Versions follow [Semantic Versioning](https://semver.org).
 
+## v1.1.3 — 2026-12-02
+
+### Fixed
+- **A product's unit price is Delivery Hero's `unitPrice`** (was `paidPrice`). `paidPrice` is the whole line (unit price × quantity, toppings priced on their own), so every line of 2 or more was booked at double: foodpanda UAT order f10g-2649-a83x, 2 × Rs 600 fries came in as 2 × Rs 1,200. `OrderItem::total` is `paidPrice` when `unitPrice` is present. A payload with no `unitPrice` still reads `paidPrice` as the unit, as before.
+
 ## v1.1.2 — 2026-11-23
 
 Delivery Hero UAT (Direct Integration checklist).

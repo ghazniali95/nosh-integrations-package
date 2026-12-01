@@ -134,13 +134,21 @@ class DeliveryHeroDriver extends AbstractDriver
         $items = [];
         foreach (($order['products'] ?? $order['items'] ?? []) as $p) {
             $qty = (int) ($p['quantity'] ?? 1);
-            $unit = $p['paidPrice'] ?? $p['unitPrice'] ?? $p['price'] ?? 0;
+            // ONE unit's price. Delivery Hero sends `unitPrice` for one unit
+            // and `paidPrice` for the whole line (unitPrice x quantity, without
+            // the toppings, which are priced on their own). Reading paidPrice
+            // as the unit doubled every line of 2+ (#920: foodpanda order
+            // f10g-2649-a83x, 2 x 600 booked as 2 x 1,200). paidPrice is only
+            // the unit when a payload carries no unitPrice (older shapes).
+            $unit = $p['unitPrice'] ?? $p['paidPrice'] ?? $p['price'] ?? 0;
+            $lineTotal = $p['totalPrice'] ?? $p['total']
+                ?? (isset($p['unitPrice'], $p['paidPrice']) ? $p['paidPrice'] : (float) $unit * $qty);
             $items[] = new OrderItem(
                 remoteId: (string) ($p['remoteCode'] ?? $p['id'] ?? $p['sku'] ?? ''),
                 name: (string) ($p['name'] ?? ''),
                 quantity: $qty,
                 unitPrice: $this->paisa($unit),
-                total: $this->paisa($p['totalPrice'] ?? $p['total'] ?? ((float) $unit * $qty)),
+                total: $this->paisa($lineTotal),
                 modifiers: $this->mapModifiers($p['selectedToppings'] ?? $p['toppings'] ?? $p['modifiers'] ?? []),
                 // DH sends the size as an object ({name}); older payloads a string.
                 variation: $this->variationName($p['variation'] ?? null) ?? $p['categoryName'] ?? null,
