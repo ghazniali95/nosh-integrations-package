@@ -2,6 +2,14 @@
 
 All notable changes to `nosh/omniconnect`. Versions follow [Semantic Versioning](https://semver.org).
 
+## v1.1.4 — 2026-12-18
+
+### Fixed
+- **A status update addressed to the id the app gave on accept is no longer dropped.** Delivery Hero's order_accepted takes a `remoteOrderId`; when the app sends its own order number there, later updates (cancel, pickup) come to that number, not to our PANDA-n, and were answered 200 and ignored (foodpanda UAT, f10g-2651-j9s2, cancel for ORD-20261217-HAGFPL). An `IncomingOrderHandler` may implement the new `ResolvesOrderAlias` to map such an id to the order token; the order must still be under the vendor (and tenant) the update came for.
+
+### Added
+- A status update for an order we cannot place is logged (warning, with its body) on the configured log channel.
+
 ## v1.1.3 — 2026-12-02
 
 ### Fixed

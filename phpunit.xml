@@ -9,6 +9,7 @@
             <file>tests/MultiTenantTest.php</file>
             <file>tests/HardeningTest.php</file>
             <file>tests/UnitPriceTest.php</file>
+            <file>tests/AliasStatusTest.php</file>
         </testsuite>
     </testsuites>
 </phpunit>
