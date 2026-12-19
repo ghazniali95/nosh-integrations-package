@@ -3,12 +3,14 @@
 namespace Nosh\OmniConnect\Orders;
 
 use Nosh\OmniConnect\Contracts\IncomingOrderHandler;
+use Nosh\OmniConnect\Contracts\ResolvesOrderAlias;
 use Nosh\OmniConnect\Data\Order;
 use Nosh\OmniConnect\Events\OrderCancelled;
 use Nosh\OmniConnect\Events\OrderReceived;
 use Nosh\OmniConnect\Events\OrderStatusUpdated;
 use Nosh\OmniConnect\Models\OmniConnectOrder;
 use Nosh\OmniConnect\OmniConnectManager;
+use Illuminate\Support\Facades\Log;
 
 /**
  * The inbound Plugin-API core: turns a raw Delivery Hero call into a canonical
@@ -113,11 +115,27 @@ class OrderIntake
         $order->remoteId = $remoteId;
         $rawStatus = (string) ($payload['status'] ?? '');
 
-        $row = OmniConnectOrder::query()
-            ->where('remote_order_id', $remoteOrderId)
+        // Under the vendor (and its tenant) the update came for, always.
+        $scoped = fn () => OmniConnectOrder::query()
             ->where(fn ($q) => $q->where('remote_id', $remoteId)->orWhereNull('remote_id'))
-            ->when($credentials?->tenantId !== null, fn ($q) => $q->where('tenant_id', (string) $credentials->tenantId))
-            ->first();
+            ->when($credentials?->tenantId !== null, fn ($q) => $q->where('tenant_id', (string) $credentials->tenantId));
+
+        $row = $scoped()->where('remote_order_id', $remoteOrderId)->first();
+
+        // The app may have named the order differently when it accepted it, and
+        // the platform then uses that name. Ask the app what it means.
+        if (! $row && ($handler = $this->handler()) instanceof ResolvesOrderAlias) {
+            $token = $handler->orderTokenForAlias($remoteOrderId, $remoteId, $credentials?->tenantId !== null ? (string) $credentials->tenantId : null);
+            $row = $token ? $scoped()->where('order_token', $token)->first() : null;
+        }
+
+        // Answered 200 either way (the platform would only retry), but never
+        // silently: an update we cannot place is logged with what it said.
+        if (! $row) {
+            $this->log('warning', 'omniconnect: status update for an order we do not hold', [
+                'remote_id' => $remoteId, 'remote_order_id' => $remoteOrderId, 'body' => $payload,
+            ]);
+        }
 
         if ($row) {
             $order->orderToken = $row->order_token;
@@ -164,6 +182,20 @@ class OrderIntake
             // Honor the contract: auto-accept, through THIS tenant's account —
             // queued, so the platform's ack never waits on (or fails with) it.
             AcceptOrderJob::dispatch($order->orderToken, $credentials?->tenantId, $credentials?->platform);
+        }
+    }
+
+    protected function log(string $level, string $message, array $context): void
+    {
+        $cfg = $this->manager->config()['logging'] ?? [];
+        if (! ($cfg['enabled'] ?? true)) {
+            return;
+        }
+
+        try {
+            Log::channel($cfg['channel'] ?? null)->log($level, $message, $context);
+        } catch (\Throwable) {
+            // Logging must never turn an update into an error the platform retries.
         }
     }
 
